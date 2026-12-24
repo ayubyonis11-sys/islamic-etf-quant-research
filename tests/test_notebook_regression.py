@@ -37,13 +37,20 @@ def load_engine():
     backtest = types.ModuleType("backtest")
     backtest.__path__ = []
     metrics = types.ModuleType("backtest.metrics")
-    metrics.compute_backtest_metrics = lambda equity, trades=None, rfr=0.05: {}
+    metrics.compute_backtest_metrics = lambda *args, **kwargs: {}
     backtest.metrics = metrics
     sys.modules["backtest"] = backtest
     sys.modules["backtest.metrics"] = metrics
 
     namespace = {"__name__": "notebook_engine_test"}
     exec(notebook_cell(24).split("\n", 1)[1], namespace)
+    return namespace
+
+
+def load_backtest_metrics():
+    source = "\n".join(notebook_cell(23).splitlines()[1:])
+    namespace = {"np": np, "pd": pd}
+    exec(compile(source, "<backtest-metrics>", "exec"), namespace)
     return namespace
 
 
@@ -99,6 +106,72 @@ class BacktestRegressionTests(unittest.TestCase):
             pd.Series([0, 1, 1, 0], name="ML"),
             check_dtype=False,
         )
+
+    def test_open_position_is_liquidated_at_end_of_backtest(self):
+        engine = self.engine["BacktestEngine"](
+            initial_capital=1000.0,
+            transaction_cost=0.001,
+            slippage=0.0005,
+            risk_free_rate=0.05,
+        )
+        index = pd.to_datetime(["2024-01-01", "2024-01-02"])
+        prices = pd.Series([100.0, 110.0], index=index)
+        signals = pd.Series([1, 1], index=index)
+
+        result = engine.run(prices, signals)
+        trade = result.trades[0]
+
+        self.assertEqual(trade.exit_date, index[-1])
+        self.assertLess(result.equity_curve.iloc[-1], 1100.0)
+        self.assertAlmostEqual(trade.pnl, result.equity_curve.iloc[-1] - 1000.0)
+
+    def test_backtest_rejects_nonpositive_prices_and_nonbinary_signals(self):
+        engine = self.engine["BacktestEngine"](initial_capital=1000.0)
+        index = pd.to_datetime(["2024-01-01", "2024-01-02"])
+
+        with self.assertRaisesRegex(ValueError, "positive"):
+            engine.run(pd.Series([100.0, 0.0], index=index), pd.Series([0, 1], index=index))
+        with self.assertRaisesRegex(ValueError, "only 0, 1"):
+            engine.run(pd.Series([100.0, 101.0], index=index), pd.Series([0, 2], index=index))
+
+
+class BacktestMetricTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.compute_metrics = staticmethod(
+            load_backtest_metrics()["compute_backtest_metrics"]
+        )
+
+    def test_total_return_and_drawdown_include_initial_capital(self):
+        index = pd.to_datetime(["2024-01-01", "2024-01-02"])
+        equity = pd.Series([990.0, 1089.0], index=index)
+
+        result = self.compute_metrics(equity, risk_free_rate=0.0, initial_capital=1000.0)
+
+        self.assertAlmostEqual(result["total_return"], 0.089)
+        self.assertAlmostEqual(result["max_drawdown"], -0.01)
+
+    def test_negative_returns_are_reported_without_clipping(self):
+        equity = pd.Series(
+            [990.0, 900.0],
+            index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+        )
+
+        result = self.compute_metrics(
+            equity,
+            risk_free_rate=0.0,
+            initial_capital=1000.0,
+        )
+
+        self.assertAlmostEqual(result["total_return"], -0.1)
+
+    def test_rolling_sharpe_retains_date_index(self):
+        index = pd.date_range("2024-01-01", periods=70, freq="D")
+        equity = pd.Series(np.linspace(100.0, 120.0, len(index)), index=index)
+
+        result = self.compute_metrics(equity, risk_free_rate=0.0, initial_capital=100.0)
+
+        self.assertTrue(result["_roll_sharpe_series"].index.equals(index))
 
 
 class WalkForwardRegressionTests(unittest.TestCase):
