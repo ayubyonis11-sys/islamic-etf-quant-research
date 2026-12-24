@@ -57,4 +57,4 @@ Python, pandas, SQLAlchemy/SQLite, scikit-learn, XGBoost, LightGBM, CatBoost, Py
 
 ## Disclaimer
 
-For research and education only. Not investment advice or a religious ruling.
+For research and education only. This is not investment advice or a religious ruling.
