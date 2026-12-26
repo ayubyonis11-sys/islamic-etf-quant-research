@@ -4,7 +4,7 @@ Can price, volume and macro signals predict 5-day returns of Shariah-compliant E
 
 This project is a research pipeline built to test that question: data ingestion, feature engineering, walk-forward model evaluation, backtesting and a Streamlit dashboard.
 
-> **Status: in progress.** Out-of-sample forecasting results are preliminary. Backtest performance is not yet reliable (see [Known issues](#known-issues)) and is not reported here.
+> **Status: in progress.** Out-of-sample forecasting results are preliminary. Backtest performance is not yet completely reliable (see [Known issues](#known-issues)) and is not reported here.
 
 ## Universe
 
